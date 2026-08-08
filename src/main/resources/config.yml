@@ -1,0 +1,5 @@
+restore-client-localization:
+  enabled: true
+  join: true
+  quit: true
+  debug: false

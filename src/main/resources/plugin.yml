@@ -1,0 +1,6 @@
+name: ClientTranslationRestorer
+version: 1.0.0
+main: dev.clienttranslationrestorer.ClientTranslationRestorerPlugin
+description: Restores vanilla client-side localization for default join and quit messages.
+author: Codex
+load: POSTWORLD
