@@ -102,10 +102,10 @@ jobs:
           unzip -t "${SOURCE}"
           unzip -p "${SOURCE}" plugin.yml | grep -Fx "version: ${VERSION}"
           javap -verbose -classpath "${SOURCE}" \
-            dev.clienttranslationrestorer.ClientTranslationRestorerPlugin \
+            com.imxiaoanag.clienttranslationrestorer.ClientTranslationRestorerPlugin \
             | grep -F "major version: 52"
           unzip -l "${SOURCE}" | grep -F \
-            "dev/clienttranslationrestorer/NmsTranslationBroadcaster.class"
+            "com/imxiaoanag/clienttranslationrestorer/NmsTranslationBroadcaster.class"
           if unzip -Z1 "${SOURCE}" \
             | grep -E '^(org/bukkit|net/minecraft/server)/' > bundled-server-classes.txt; then
             echo "Server classes were bundled into the release JAR."

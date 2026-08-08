@@ -1,4 +1,4 @@
-package dev.clienttranslationrestorer;
+package com.imxiaoanag.clienttranslationrestorer;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;

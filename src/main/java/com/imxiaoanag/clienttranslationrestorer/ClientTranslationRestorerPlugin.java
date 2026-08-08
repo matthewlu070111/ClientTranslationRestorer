@@ -1,4 +1,4 @@
-package dev.clienttranslationrestorer;
+package com.imxiaoanag.clienttranslationrestorer;
 
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;

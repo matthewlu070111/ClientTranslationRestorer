@@ -1,6 +1,6 @@
 name: ClientTranslationRestorer
 version: ${project.version}
-main: dev.clienttranslationrestorer.ClientTranslationRestorerPlugin
+main: com.imxiaoanag.clienttranslationrestorer.ClientTranslationRestorerPlugin
 description: Restores vanilla client-side localization for default join and quit messages.
-author: Codex
+author: imxiaoanag
 load: POSTWORLD

@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>dev.clienttranslationrestorer</groupId>
+    <groupId>com.imxiaoanag</groupId>
     <artifactId>client-translation-restorer</artifactId>
     <version>${revision}</version>
     <packaging>jar</packaging>
@@ -29,6 +29,14 @@
             <artifactId>spigot-api</artifactId>
             <version>1.8.8-R0.1-SNAPSHOT</version>
             <scope>provided</scope>
+            <exclusions>
+                <!-- The legacy artifact disappeared from its snapshot repositories;
+                     this plugin does not use the BungeeCord chat API. -->
+                <exclusion>
+                    <groupId>net.md-5</groupId>
+                    <artifactId>bungeecord-chat</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
     </dependencies>
 
