@@ -1,0 +1,173 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish, for example v1.1.0; it is created at the selected ref when missing"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate tag
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid tag '${TAG}'. Expected a version such as v1.1.0 or v1.1.0-rc1."
+            exit 1
+          fi
+          if git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" >/dev/null; then
+            TAG_EXISTS=true
+          else
+            TAG_EXISTS=false
+            if [[ "${{ github.event_name }}" != "workflow_dispatch" ]]; then
+              echo "The pushed tag '${TAG}' is not available after checkout."
+              exit 1
+            fi
+          fi
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag_exists=${TAG_EXISTS}" >> "${GITHUB_OUTPUT}"
+
+      - name: Create requested tag when missing
+        if: github.event_name == 'workflow_dispatch' && steps.meta.outputs.tag_exists == 'false'
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" "${GITHUB_SHA}" -m "Release ${TAG}"
+          git push origin "refs/tags/${TAG}"
+          echo "Created ${TAG} at ${GITHUB_SHA}."
+
+      - name: Check out exact release tag
+        run: git checkout --detach "${{ steps.meta.outputs.tag }}"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Verify and build release JAR
+        run: >-
+          mvn --batch-mode --no-transfer-progress
+          -Drevision="${{ steps.meta.outputs.version }}"
+          clean verify
+
+      - name: Collect and verify release artifact
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          SOURCE="target/ClientTranslationRestorer-${VERSION}.jar"
+          mkdir -p release-assets
+          test -f "${SOURCE}"
+          unzip -t "${SOURCE}"
+          unzip -p "${SOURCE}" plugin.yml | grep -Fx "version: ${VERSION}"
+          javap -verbose -classpath "${SOURCE}" \
+            dev.clienttranslationrestorer.ClientTranslationRestorerPlugin \
+            | grep -F "major version: 52"
+          unzip -l "${SOURCE}" | grep -F \
+            "dev/clienttranslationrestorer/NmsTranslationBroadcaster.class"
+          if unzip -Z1 "${SOURCE}" \
+            | grep -E '^(org/bukkit|net/minecraft/server)/' > bundled-server-classes.txt; then
+            echo "Server classes were bundled into the release JAR."
+            cat bundled-server-classes.txt
+            exit 1
+          fi
+          cp "${SOURCE}" release-assets/
+          sha256sum release-assets/*.jar > release-assets/SHA256SUMS.txt
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          PREVIOUS_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          if [[ -n "${PREVIOUS_TAG}" ]]; then
+            RANGE="${PREVIOUS_TAG}..${TAG}"
+            RANGE_TITLE="Changes since \`${PREVIOUS_TAG}\`"
+          else
+            RANGE="${TAG}"
+            RANGE_TITLE="Recent commits"
+          fi
+
+          {
+            echo "## ClientTranslationRestorer \`${TAG}\`"
+            echo
+            echo "Restores vanilla client-side localization on legacy Paper/Spigot servers."
+            echo
+            echo "### Runtime targets"
+            echo
+            echo "- Java 8-compatible plugin bytecode"
+            echo "- Paper/Spigot 1.8.8 with NMS v1_8_R3"
+            echo "- Restores default Join, Renamed Join, and Quit translation components"
+            echo "- Preserves custom plugin messages and null suppression"
+            echo
+            echo "### Artifact"
+            echo
+            echo "- \`ClientTranslationRestorer-${VERSION}.jar\` — place in the server \`plugins/\` directory"
+            echo "- \`SHA256SUMS.txt\` — release artifact checksum"
+            echo
+            echo "Perform a complete server restart after installation. Do not use \`/reload\`."
+            echo
+            echo "### ${RANGE_TITLE}"
+            echo
+            git log "${RANGE}" --pretty=format:'- %s (%h)' --no-merges || true
+            echo
+            echo
+            echo "---"
+            echo "_Built automatically from \`${TAG}\` by GitHub Actions._"
+          } > release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ClientTranslationRestorer ${{ steps.meta.outputs.tag }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: ${{ contains(steps.meta.outputs.tag, '-rc') || contains(steps.meta.outputs.tag, '-beta') || contains(steps.meta.outputs.tag, '-alpha') || contains(steps.meta.outputs.tag, 'SNAPSHOT') }}
+          files: release-assets/*
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

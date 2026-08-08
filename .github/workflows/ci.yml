@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Verify and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Verify and build plugin JAR
+        run: mvn --batch-mode --no-transfer-progress clean verify
+
+      - name: Verify plugin artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="target/ClientTranslationRestorer-1.0.0.jar"
+          test -f "${JAR}"
+          unzip -t "${JAR}"
+          unzip -p "${JAR}" plugin.yml | grep -Fx "version: 1.0.0"
+          javap -verbose -classpath "${JAR}" \
+            dev.clienttranslationrestorer.ClientTranslationRestorerPlugin \
+            | grep -F "major version: 52"
+          unzip -l "${JAR}" | grep -F \
+            "dev/clienttranslationrestorer/NmsTranslationBroadcaster.class"
+          if unzip -Z1 "${JAR}" \
+            | grep -E '^(org/bukkit|net/minecraft/server)/' > bundled-server-classes.txt; then
+            echo "Server classes were bundled into the plugin JAR."
+            cat bundled-server-classes.txt
+            exit 1
+          fi
+
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClientTranslationRestorer-${{ github.sha }}
+          path: target/ClientTranslationRestorer-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 14
